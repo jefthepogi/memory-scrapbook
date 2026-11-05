@@ -132,6 +132,15 @@ export default function App() {
       {view === 'book' && activeBook && (
         <FlipbookView journal={activeBook} onBack={() => setView('home')} onAddPages={handleAddPages} />
       )}
+
+      {view === 'book' && activeBook && (
+        <FlipbookView 
+          journal={activeBook}
+          onBack={() => setView('home')}
+          onAddPages={handleAddPages}
+        />
+      )}
+      
     </div>
   );
 }
