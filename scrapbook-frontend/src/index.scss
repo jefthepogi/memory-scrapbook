@@ -1,0 +1,46 @@
+/* SCSS Variables */
+$cozy-bg: #f4ece6;
+$shadow-color: rgba(0, 0, 0, 0.15);
+
+body {
+  background-color: $cozy-bg;
+}
+
+/* SCSS Nesting for Main Component Styling */
+.journal-library {
+  /* Hide scrollbar structurally */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  .journal-card {
+    min-width: 240px;
+    height: 320px;
+    box-shadow: 15px 15px 20px $shadow-color;
+    transition: transform 0.2s ease-in-out;
+    position: relative;
+    border-left: 8px solid rgba(0, 0, 0, 0.2);
+    
+    &:hover {
+      transform: translateY(-8px);
+      
+      .journal-actions {
+        opacity: 1;
+        visibility: visible;
+      }
+    }
+
+    .journal-actions {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.2s ease;
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      gap: 8px;
+    }
+  }
+}
