@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 
 const colors = ['bg-rose-300', 'bg-amber-300', 'bg-teal-300', 'bg-sky-300', 'bg-indigo-300', 'bg-stone-300'];
+const ratios = [
+  { id: 'portrait', label: 'Portrait (Book)' },
+  { id: 'landscape', label: 'Landscape (Album)' },
+  { id: 'square', label: 'Square (Grid)' }
+];
 
 export default function EditJournalModal({ journal, onClose, onSave }) {
   // Local state for the form, initialized by the incoming journal prop
@@ -23,6 +28,7 @@ export default function EditJournalModal({ journal, onClose, onSave }) {
       <form onSubmit={handleSubmit} className="bg-[#f4ece6] p-6 rounded-xl shadow-2xl w-80">
         <h3 className="font-serif text-xl mb-4">Edit Scrapbook</h3>
         
+        <label className="block text-sm font-medium text-gray-600 mb-1">Title</label>
         <input 
           type="text" 
           value={formData.title}
@@ -30,7 +36,19 @@ export default function EditJournalModal({ journal, onClose, onSave }) {
           className="w-full p-2 mb-4 rounded border border-gray-300 outline-none focus:ring-2 focus:ring-amber-400"
           autoFocus
         />
+
+        <label className="block text-sm font-medium text-gray-600 mb-1">Format</label>
+        <select
+          value={formData.ratio || 'portrait'}
+          onChange={(e) => setFormData({ ...formData, ratio: e.target.value })}
+          className="w-full p-2 mb-4 rounded border border-gray-300 outline-none focus:ring-2 focus:ring-amber-400 bg-white"
+        >
+          {ratios.map(r => (
+            <option key={r.id} value={r.id}>{r.label}</option>
+          ))}
+        </select>
         
+        <label className="block text-sm font-medium text-gray-600 mb-1">Cover Color</label>
         <div className="flex gap-2 justify-center mb-6">
           {colors.map(color => (
             <button 

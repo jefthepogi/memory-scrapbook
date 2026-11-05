@@ -22,6 +22,7 @@ export default function App() {
       id: crypto.randomUUID(), // Standardized local unique ID
       title: 'New Scrapbook',
       color: 'bg-teal-300',
+      ratio: 'portrait', 
       pages: []
     });
   };
