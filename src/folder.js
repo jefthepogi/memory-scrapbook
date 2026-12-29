@@ -29,6 +29,34 @@ export async function pick() {
   root = handle
 }
 
+export const canTry = !!navigator.storage?.getDirectory && 'createWritable' in (window.FileSystemFileHandle?.prototype ?? {})
+
+// The trial library lives in the browser's private storage.
+const trialDir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('trial', { create: true })
+export async function useTrial() { root = await trialDir() }
+
+async function copy(from, to) {
+  for await (const [name, entry] of from.entries()) {
+    if (entry.kind === 'directory') await copy(entry, await to.getDirectoryHandle(name, { create: true }))
+    else if (!(await to.getFileHandle(name).catch(() => null))) await write(to, name, await entry.getFile())
+  }
+}
+
+// Moves trial journals into the chosen folder. The trial is cleared only after everything copied.
+export async function takeTrial() {
+  if (!canTry) return
+  const trial = await trialDir()
+  await copy(trial, root)
+  for await (const name of trial.keys()) await trial.removeEntry(name, { recursive: true })
+}
+
+export async function isEmpty() {
+  for await (const [name, entry] of root.entries()) {
+    if (name === '.settings.json' || (entry.kind === 'directory' && !name.startsWith('.'))) return false
+  }
+  return true
+}
+
 export async function reopen(handle, ask) {
   const options = { mode: 'readwrite' }
   let state = await handle.queryPermission(options)
@@ -82,7 +110,7 @@ async function list() {
 const random = () => crypto.randomUUID().slice(0, 8)
 let count = 0
 
-export async function request(path, method, body) {
+export async function request(path, method, body, create = false) {
   if (path === '/api/books' && method === 'GET') return list()
   if (path === '/api/settings') {
     const current = await readJSON(root, '.settings.json', {})
@@ -92,7 +120,7 @@ export async function request(path, method, body) {
     return true
   }
   const [, , , id, pages] = path.split('/')
-  const dir = await root.getDirectoryHandle(id ? decodeURIComponent(id) : random(), { create: !id })
+  const dir = await root.getDirectoryHandle(id ? decodeURIComponent(id) : random(), { create: !id || create })
   if (pages) {
     const ext = TYPES[body.type]
     if (!ext) throw new Error('Only JPEG, PNG, GIF and WebP images are accepted')

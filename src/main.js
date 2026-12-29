@@ -1,6 +1,6 @@
 import { createBook } from './flip.js'
 import * as folder from './folder.js'
-import { onboarding } from './onboarding.js'
+import { onboarding, setup } from './onboarding.js'
 import './style.css'
 
 const RATIOS = { portrait: 5 / 7, landscape: 7 / 5, square: 1 }
@@ -10,7 +10,8 @@ let books = [], role = 0, cleanup
 const key = () => localStorage.getItem(`key:${server}`) ?? ''
 // People who already signed in to a server stay in server mode.
 let mode = localStorage.mode ?? (Object.keys(localStorage).some((k) => k.startsWith('key:')) ? 'server' : '')
-const base = () => (mode === 'folder' ? '' : server)
+const local = () => mode === 'folder' || mode === 'trial'
+const base = () => (local() ? '' : server)
 const setMode = (value) => { mode = localStorage.mode = value }
 
 const h = (tag, props = {}, ...kids) => {
@@ -21,7 +22,7 @@ const h = (tag, props = {}, ...kids) => {
 const button = (text, onclick, className = '') => h('button', { type: 'button', textContent: text, onclick, className })
 
 async function api(path, method = 'GET', body) {
-  if (mode === 'folder') return folder.request(path, method, body)
+  if (local()) return folder.request(path, method, body)
   const res = await fetch(server + path, { method, body, headers: { Authorization: `Bearer ${key()}` } })
   if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
   return (res.headers.get('Content-Type') ?? '').includes('json') ? res.json() : true
@@ -68,7 +69,7 @@ function configure() {
   const dialog = h('dialog', { onclose: () => dialog.remove() })
   dialog.append(h('form', { onsubmit: (e) => { e.preventDefault(); run(false) } },
     h('strong', { textContent: 'Appearance' }), field('Library name', inputs.Name), field('Theme', inputs.Theme), field('Accent color', inputs.Accent), field('Font', inputs.Font), field('Cover size', inputs.Cover),
-    ...(mode === 'folder' ? [] : [h('strong', { textContent: 'Backup and sync' }), field('Destination', dest), field('Method', method), field('Schedule', minutes),
+    ...(local() ? [] : [h('strong', { textContent: 'Backup and sync' }), field('Destination', dest), field('Method', method), field('Schedule', minutes),
     h('small', { textContent: 'Deletions are never copied. Share keys and settings stay here.' }), status, button('Back up now', () => run(true))]),
     button('Cancel', () => dialog.close()), h('button', { textContent: 'Save' })))
   document.body.append(dialog)
@@ -120,7 +121,8 @@ function edit(book = { title: 'New journal', color: '#2a9d8f', ratio: 'portrait'
 
 function shelf() {
   app.replaceChildren(
-    h('header', {}, h('h1', { textContent: settings.Appearance.Name }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 && mode !== 'folder' ? [button('Share workspace', () => share('workspace', 'workspace'))] : []), ...(role === 3 ? [button('Settings', configure)] : []), button('Change mode', welcome)),
+    ...(mode === 'trial' ? [h('p', { className: 'banner' }, 'Trial: saved only in this browser, which may erase it. ', ...(folder.supported ? [button('Keep it in a folder', welcome)] : []))] : []),
+    h('header', {}, h('h1', { textContent: settings.Appearance.Name }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 && !local() ? [button('Share workspace', () => share('workspace', 'workspace'))] : []), ...(role === 3 ? [button('Settings', configure)] : []), button('Change mode', welcome)),
     h('div', { className: 'shelf' }, ...books.map((b) => {
       const cover = h('a', { href: `#${encodeURIComponent(b.id)}`, className: 'cover', ariaLabel: `Open ${b.title}` })
       cover.style.backgroundColor = b.color
@@ -165,7 +167,7 @@ function reader(book, start) {
     load()
   } })
   app.replaceChildren(
-    h('header', {}, h('a', { href: '#', textContent: 'All journals' }), h('h1', { textContent: book.title }), ...(book.role >= 2 ? [button('Add photos', () => files.click()), files] : []), ...(role === 3 && mode !== 'folder' ? [button('Share', () => share(`journal:${book.id}`, book.title))] : [])),
+    h('header', {}, h('a', { href: '#', textContent: 'All journals' }), h('h1', { textContent: book.title }), ...(book.role >= 2 ? [button('Add photos', () => files.click()), files] : []), ...(role === 3 && !local() ? [button('Share', () => share(`journal:${book.id}`, book.title))] : [])),
     stage, thumbs,
     h('footer', {}, button('Previous', () => flip?.prev()), slider, count, button('Next', () => flip?.next()),
       button('All pages', () => { thumbs.hidden = !thumbs.hidden }),
@@ -218,9 +220,20 @@ async function welcome() {
   onboarding({
     h, button, app, folder, server,
     previous: folder.supported ? await folder.saved().catch(() => null) : null,
-    useFolder: () => { setMode('folder'); return load() },
+    useFolder: async () => {
+      await folder.takeTrial()
+      setMode('folder')
+      return start()
+    },
+    useTrial: async () => { await folder.useTrial(); setMode('trial'); return start() },
     useServer: (url) => { setMode('server'); server = localStorage.server = url; return load() },
   })
+}
+
+// An empty library gets the setup step first.
+async function start() {
+  if (await folder.isEmpty()) return setup({ h, app, folder, done: load })
+  return load()
 }
 
 async function load() {
@@ -232,13 +245,14 @@ async function load() {
       const handle = await folder.saved()
       if (!handle || !(await folder.reopen(handle))) return welcome()
     }
+    if (mode === 'trial') await folder.useTrial()
     await accept()
     ;({ books, role } = await api('/api/books'))
     settings = await api('/api/settings')
     apply(settings.Appearance)
     route()
   } catch (err) {
-    if (mode === 'folder') {
+    if (local()) {
       alert(`Can’t read the folder: ${err.message}`)
       return welcome()
     }
