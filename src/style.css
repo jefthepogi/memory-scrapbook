@@ -21,3 +21,7 @@ figcaption { margin-top: 1.25rem; display: grid; gap: .5rem; justify-items: cent
 dialog { background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
 dialog form { display: grid; gap: .75rem; }
 #app > p, #app > input, #app > button { margin: .5rem auto; }
+.ready { transition: transform .6s cubic-bezier(.4, 0, .2, 1); }
+.stage > div { position: relative; }
+.open::after { content: ''; position: absolute; inset: 0 calc(50% - 24px); pointer-events: none; z-index: 20; background: linear-gradient(90deg, #0000, #0002 50%, #0000); }
+@media (prefers-reduced-motion: reduce) { .ready { transition: none; } }

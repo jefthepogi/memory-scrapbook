@@ -17,9 +17,14 @@
 | `POST /api/books/{id}/pages` | Upload one image (25 MB limit) |
 | `GET /assets/...` | Image files |
 
+## Access control (ReBAC)
+Stored tuples read "user, relation, object", e.g. `(sam, editor, journal:abc)`.
+`viewer` < `editor` < `owner`. A relation on `workspace` applies to every journal.
+Only the owner invites and removes. Routes: `POST /api/invites`, `POST /api/join`, `GET /api/members`, `DELETE /api/members/{user}`.
+
 ## Security
-Writes need the token. The Host check blocks DNS rebinding, and CORS limits which sites can read the API.
-Reads have no login. Symlinks inside the library are followed.
+API calls send `Authorization: Bearer <key>`. Image URLs are signed and last up to 2 hours, so a removed member can still open already-issued links until then.
+The Host check blocks DNS rebinding. Symlinks inside the library are followed. Use HTTPS when sharing.
 
 ## Why no Blood
 [Blood](https://github.com/anomalyco/blood) is a pre-alpha language with breaking changes expected. Go already covers the server, so the app has no `.blood` code.

@@ -3,7 +3,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +26,7 @@ type Book struct {
 	Color string   `json:"color"`
 	Ratio string   `json:"ratio"`
 	Pages []string `json:"pages,omitempty"`
+	Role  int      `json:"role,omitempty"`
 }
 
 var exts = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
@@ -68,7 +68,7 @@ func list(lib string) ([]Book, error) {
 }
 
 func saveMeta(dir string, b Book) error {
-	b.ID, b.Pages = "", nil
+	b.ID, b.Pages, b.Role = "", nil, 0
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
 		return err
@@ -125,8 +125,19 @@ func importBackup(lib, file string) error {
 	return nil
 }
 
-func server(lib, web, token string, origins, hosts []string) http.Handler {
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(v)
+}
+
+func bearer(r *http.Request) string {
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+}
+
+func server(lib, web string, acl *access, origins, hosts []string) http.Handler {
 	mux := http.NewServeMux()
+	who := func(r *http.Request) string { return acl.user(bearer(r)) }
 	fail := func(w http.ResponseWriter, err error, code int) { http.Error(w, err.Error(), code) }
 	mux.HandleFunc("GET /api/books", func(w http.ResponseWriter, r *http.Request) {
 		books, err := list(lib)
@@ -134,12 +145,64 @@ func server(lib, web, token string, origins, hosts []string) http.Handler {
 			fail(w, err, 500)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(books)
+		user := who(r)
+		seen := []Book{}
+		for _, bk := range books {
+			if bk.Role = acl.role(user, bk.ID); bk.Role > 0 {
+				for i := range bk.Pages {
+					bk.Pages[i] = acl.signed(bk.Pages[i])
+				}
+				seen = append(seen, bk)
+			}
+		}
+		reply(w, map[string]any{"role": acl.role(user, ""), "books": seen})
 	})
+	mux.HandleFunc("POST /api/join", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Code, Name string }
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+		if key, ok := acl.join(in.Code, bearer(r), in.Name); ok {
+			reply(w, map[string]string{"key": key})
+		} else {
+			http.Error(w, "this invite link is used or expired", 410)
+		}
+	})
+	owner := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if acl.role(who(r), "") < ranks["owner"] {
+				http.Error(w, "only the owner can do that", 403)
+				return
+			}
+			next(w, r)
+		}
+	}
+	mux.HandleFunc("POST /api/invites", owner(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Relation, Object string }
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+		id, journal := strings.CutPrefix(in.Object, "journal:")
+		if (in.Relation != "viewer" && in.Relation != "editor") || (in.Object != workspace && !(journal && valid(id))) {
+			http.Error(w, "bad invite", 400)
+			return
+		}
+		code, err := acl.invite(in.Relation, in.Object)
+		if err != nil {
+			fail(w, err, 500)
+			return
+		}
+		reply(w, map[string]string{"code": code})
+	}))
+	mux.HandleFunc("GET /api/members", owner(func(w http.ResponseWriter, r *http.Request) { reply(w, acl.members()) }))
+	mux.HandleFunc("DELETE /api/members/{user}", owner(func(w http.ResponseWriter, r *http.Request) {
+		if err := acl.remove(r.PathValue("user")); err != nil {
+			fail(w, err, 500)
+		}
+	}))
 	// put creates or updates a book's settings.
 	put := func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if acl.role(who(r), id) < ranks["editor"] {
+			http.Error(w, "you can only view this", 403)
+			return
+		}
 		if id == "" {
 			id = random()
 		}
@@ -159,6 +222,10 @@ func server(lib, web, token string, origins, hosts []string) http.Handler {
 	mux.HandleFunc("PUT /api/books/{id}", put)
 	mux.HandleFunc("POST /api/books/{id}/pages", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if acl.role(who(r), id) < ranks["editor"] {
+			http.Error(w, "you can only view this", 403)
+			return
+		}
 		dir := filepath.Join(lib, id)
 		if info, err := os.Stat(dir); !valid(id) || err != nil || !info.IsDir() {
 			http.NotFound(w, r)
@@ -176,6 +243,11 @@ func server(lib, web, token string, origins, hosts []string) http.Handler {
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") || strings.Contains(r.URL.Path, "/.") {
 			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		if !acl.verify(r.URL.Path, q.Get("e"), q.Get("s")) {
+			http.Error(w, "link expired; reload", 403)
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -196,15 +268,16 @@ func server(lib, web, token string, origins, hosts []string) http.Handler {
 		h.Set("Vary", "Origin")
 		if o := r.Header.Get("Origin"); slices.Contains(origins, o) {
 			h.Set("Access-Control-Allow-Origin", o)
-			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT")
-			h.Set("Access-Control-Allow-Headers", "Content-Type, X-Token")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
+			h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			h.Set("Access-Control-Allow-Private-Network", "true")
 		}
 		if r.Method == http.MethodOptions {
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Token")), []byte(token)) != 1 {
-			http.Error(w, "wrong token", 401)
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") && p != "/api/join" && who(r) == "" {
+			http.Error(w, "you need an invite or the owner link", 401)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -228,12 +301,9 @@ func main() {
 		}
 		return
 	}
-	token := os.Getenv("SCRAPBOOK_TOKEN")
-	if token == "" {
-		token = random()
-	}
-	log.Printf("http://%s  token: %s", *addr, token)
-	log.Fatal(http.ListenAndServe(*addr, server(*lib, *web, token,
+	acl := openAccess(*lib, os.Getenv("SCRAPBOOK_TOKEN"))
+	log.Printf("owner link: http://%s/#key=%s", *addr, acl.OwnerKey)
+	log.Fatal(http.ListenAndServe(*addr, server(*lib, *web, acl,
 		[]string{"http://localhost:5173", strings.TrimRight(*origin, "/")},
 		[]string{"localhost", "127.0.0.1", "::1", *host})))
 }

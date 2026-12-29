@@ -7,23 +7,41 @@ import (
 )
 
 func TestGuards(t *testing.T) {
-	s := server(t.TempDir(), t.TempDir(), "secret", nil, []string{"localhost"})
+	dir := t.TempDir()
+	s := server(dir, t.TempDir(), openAccess(dir, "secret"), nil, []string{"localhost"})
 	for _, c := range []struct {
 		method, url, token string
 		want               int
 	}{
-		{"GET", "http://localhost/api/books", "", 200},
+		{"GET", "http://localhost/api/books", "", 401},
+		{"GET", "http://localhost/assets/a/b.jpg", "", 403},
 		{"GET", "http://evil.test/api/books", "", 403},
 		{"POST", "http://localhost/api/books", "", 401},
 		{"POST", "http://localhost/api/books", "secret", 200},
 		{"PUT", "http://localhost/api/books/.hidden", "secret", 400},
 	} {
 		r := httptest.NewRequest(c.method, c.url, strings.NewReader(`{"title":"t"}`))
-		r.Header.Set("X-Token", c.token)
+		r.Header.Set("Authorization", "Bearer "+c.token)
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		if w.Code != c.want {
 			t.Errorf("%s %s = %d, want %d", c.method, c.url, w.Code, c.want)
 		}
+	}
+}
+
+func TestInviteScope(t *testing.T) {
+	a := openAccess(t.TempDir(), "secret")
+	code, _ := a.invite("editor", "journal:a")
+	key, ok := a.join(code, "", "Sam")
+	if _, again := a.join(code, "", "Eve"); !ok || again {
+		t.Fatal("an invite must work exactly once")
+	}
+	u := a.user(key)
+	if a.role(u, "a") != ranks["editor"] || a.role(u, "b") != 0 || a.role(u, "") != 0 {
+		t.Fatal("access leaked beyond the shared journal")
+	}
+	if a.remove(u); a.user(key) != "" {
+		t.Fatal("removed member still has access")
 	}
 }

@@ -6,8 +6,8 @@ Needs Go 1.22+ and Node 20.19+ or 22.12+. Commands are the same on Linux, macOS 
     npm install
     npm run build
     go run ./cmd/scrapbook
-Open http://localhost:8787. Saving or uploading asks for the token the server prints.
-Set `SCRAPBOOK_TOKEN` to keep it fixed.
+Open the **owner link** the server prints. That browser remembers you. Keep the link private.
+The key is stored in `library/.access.json`; `SCRAPBOOK_TOKEN` overrides it.
 
 For development, keep the server running and start `npm run dev` in a second terminal.
 
@@ -30,16 +30,18 @@ To cross-compile, set `GOOS` (`linux`, `darwin`, `windows`) and `GOARCH` first. 
 ## Vercel
 1. Import the repository in Vercel. The Vite preset is set in `vercel.json`.
 2. Run `go run ./cmd/scrapbook -origin https://YOUR-APP.vercel.app` on your machine.
-3. Open the site and allow local network access if the browser asks.
+3. Open the site with `#key=...` from the owner link added to its address, and allow local network access if the browser asks.
 
 This shows *your* library only on the machine running the server. Safari may block an HTTPS page from calling `http://localhost`; use the local address there.
 For a custom domain, set `VITE_API_BASE=http://localhost:8787` in Vercel.
 
 ### Other devices
 Put the server behind an HTTPS tunnel (Cloudflare Tunnel, Tailscale), run with `-host TUNNEL_DOMAIN`, and enter the tunnel URL on the Connect screen (or set `VITE_API_BASE`).
-**Anyone who can reach that URL can view every photo**, so restrict access at the tunnel.
+Visitors need an invite. Open the owner link on the tunnel URL, then use Share so invite links carry that address.
+
+## Sharing
+Use **Share workspace** (all journals) or **Share** inside a journal. Links work once and expire after 7 days. Remove people in the same dialog.
 
 ## Commit author
-    git am memory-scrapbook.patch
     sh scripts/set-author.sh "Your Name" "you@example.com"
-On Windows run the script in Git Bash. It rewrites only commits after `origin/master`; do it before pushing.
+Rewrites commits after `origin/master`; run before pushing.
