@@ -1,3 +1,19 @@
-{ "name": "memory-scrapbook", "private": true, "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "build:app": "vite build --outDir cmd/scrapbook/dist --emptyOutDir && go build -tags embed -o bin/ ./cmd/scrapbook", "build:engine": "cd engine/flip && blood build flip --target wasm32-unknown-unknown --emit cdylib -o ../../public/flip.wasm" },
-  "devDependencies": { "vite": "^8.0.0" } }
+{
+  "name": "memory-scrapbook",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "build:app": "tsc && vite build --outDir cmd/scrapbook/dist --emptyOutDir && go build -tags embed -o bin/ ./cmd/scrapbook",
+    "build:engine": "cd engine/flip && blood build flip --target wasm32-unknown-unknown --emit cdylib -o ../../public/flip.wasm",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^8.0.0"
+  },
+  "dependencies": {
+    "lucide": "^0.460.0"
+  }
+}

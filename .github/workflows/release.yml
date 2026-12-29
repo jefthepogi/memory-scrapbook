@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: npm ci
+      - run: npm run typecheck
       - run: npx vite build --outDir cmd/scrapbook/dist --emptyOutDir
       - run: go test -tags embed ./...
       - name: Package

@@ -1,10 +1,17 @@
 // WebGL2 renderer. The curl geometry and spring come from engine/flip (Blood → WASM).
 const COLS = 48, ROWS = 24, FOCAL = 5
-let wasm
+interface Engine {
+  memory: WebAssembly.Memory
+  __wasm_call_ctors(): void
+  blood_alloc(size: number, align: number): number
+  mesh(progress: number, tilt: number, cols: number, rows: number, out: number, length: number): number
+  spring(target: number, dt: number, state: number, length: number): number
+}
+let wasm: { e: Engine; meshPtr: number; statePtr: number } | undefined
 async function engine() {
   if (wasm) return wasm
   const bytes = await (await fetch(`${import.meta.env.BASE_URL}flip.wasm`)).arrayBuffer()
-  const e = (await WebAssembly.instantiate(bytes)).instance.exports
+  const e = (await WebAssembly.instantiate(bytes)).instance.exports as unknown as Engine
   e.__wasm_call_ctors()
   const meshPtr = e.blood_alloc((COLS + 1) * (ROWS + 1) * 12, 16) >>> 0
   const statePtr = e.blood_alloc(8, 16) >>> 0
@@ -33,7 +40,10 @@ void main() {
   o = vec4(c, 1);
 }`
 
-export function createBook(stage, { urls, width, height, sides, start, onPage }) {
+interface BookOptions { urls: string[]; width: number; height: number; sides: number; start: number; onPage: (page: number) => void }
+interface Turn { k: number; pos: number; vel: number; target: number; tilt: number }
+
+export function createBook(stage: HTMLElement, { urls, width, height, sides, start, onPage }: BookOptions) {
   const double = sides === 2, n = urls.length, pad = Math.ceil(height * 0.13), dpr = Math.min(devicePixelRatio, 2)
   const canvas = document.createElement('canvas')
   const cssW = width * sides + pad * 2, cssH = height + pad * 2
@@ -41,15 +51,16 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   canvas.height = cssH * dpr
   canvas.style.cssText = `width:${cssW}px;height:${cssH}px;touch-action:pan-y;cursor:grab`
   stage.append(canvas)
-  const gl = canvas.getContext('webgl2', { antialias: true })
-  if (!gl) {
+  const context = canvas.getContext('webgl2', { antialias: true })
+  if (!context) {
     canvas.replaceWith('This browser cannot draw the book (WebGL2 is unavailable).')
-    return { next() {}, prev() {}, goto() {}, destroy() {} }
+    return { next() {}, prev() {}, goto(_page: number) {}, destroy() {} }
   }
+  const gl: WebGL2RenderingContext = context
 
-  const program = gl.createProgram()
-  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
-    const s = gl.createShader(type)
+  const program = gl.createProgram()!
+  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]] as const) {
+    const s = gl.createShader(type)!
     gl.shaderSource(s, src)
     gl.compileShader(s)
     gl.attachShader(program, s)
@@ -64,12 +75,12 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   gl.uniform1i(u.back, 1)
 
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  for (const [name, count, offset] of [['p', 3, 0], ['uv', 2, 12]]) {
+  for (const [name, count, offset] of [['p', 3, 0], ['uv', 2, 12]] as const) {
     const at = gl.getAttribLocation(program, name)
     gl.enableVertexAttribArray(at)
     gl.vertexAttribPointer(at, count, gl.FLOAT, false, 20, offset)
   }
-  const index = []
+  const index: number[] = []
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const a = r * (COLS + 1) + c, b = a + COLS + 1
     index.push(a, a + 1, b, a + 1, b + 1, b)
@@ -78,23 +89,24 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW)
 
   // Each photo is cover-cropped to the page shape once, then kept as a mipmapped texture.
-  const cache = new Map()
-  const upload = (tex, source) => {
+  const cache = new Map<number, WebGLTexture>()
+  const upload = (tex: WebGLTexture, source: TexImageSource) => {
     gl.bindTexture(gl.TEXTURE_2D, tex)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
-  const texture = (i) => {
+  const texture = (i: number): WebGLTexture => {
     const key = i >= 0 && i < n ? i : -1
-    if (cache.has(key)) return cache.get(key)
-    const tex = gl.createTexture()
+    const cached = cache.get(key)
+    if (cached) return cached
+    const tex = gl.createTexture()!
     cache.set(key, tex)
     const paper = document.createElement('canvas')
     paper.width = Math.min(1600, Math.round(width * dpr))
     paper.height = Math.round(paper.width * H)
-    const g = paper.getContext('2d')
+    const g = paper.getContext('2d')!
     g.fillStyle = '#fff'
     g.fillRect(0, 0, paper.width, paper.height)
     upload(tex, paper)
@@ -114,21 +126,21 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   }
 
   const last = double ? Math.floor(n / 2) : n - 1
-  const spreadOf = (i) => Math.max(0, Math.min(last, double ? Math.ceil(i / 2) : i))
-  const left = (k) => (double ? 2 * k - 1 : -1)
-  const right = (k) => (double ? 2 * k : k)
+  const spreadOf = (i: number) => Math.max(0, Math.min(last, double ? Math.ceil(i / 2) : i))
+  const left = (k: number) => (double ? 2 * k - 1 : -1)
+  const right = (k: number) => (double ? 2 * k : k)
   // Shift that centres a closed book.
-  const offset = (k) => (!double ? 0 : left(k) < 0 ? -0.5 : right(k) >= n ? 0.5 : 0)
-  let spread = spreadOf(start), turn = null, frame = 0, then = 0, dead = false
+  const offset = (k: number) => (!double ? 0 : left(k) < 0 ? -0.5 : right(k) >= n ? 0.5 : 0)
+  let spread = spreadOf(start), turn = null as Turn | null, frame = 0, then = 0, dead = false
 
-  const quad = (vertices, a, b, elements) => {
+  const quad = (vertices: Float32Array, a: WebGLTexture, b: WebGLTexture, elements = false) => {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b)
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a)
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW)
     if (elements) gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0)
     else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
-  const flat = (i, side) => {
+  const flat = (i: number, side: number) => {
     if (i < 0 || i >= n) return
     const x0 = side < 0 ? -1 : 0, x1 = x0 + 1
     const t = texture(i)
@@ -150,7 +162,7 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
     flat(left(k), -1)
     flat(turn ? right(k + 1) : right(k), 1)
     if (!turn) return
-    const { e, meshPtr } = wasm
+    const { e, meshPtr } = wasm!
     const size = (COLS + 1) * (ROWS + 1) * 3
     e.mesh(p, turn.tilt, COLS, ROWS, meshPtr, size)
     const m = new Float32Array(e.memory.buffer, meshPtr, size)
@@ -162,6 +174,7 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   }
 
   const finish = () => {
+    if (!turn) return
     spread = turn.k + (turn.target > 0.5 ? 1 : 0)
     turn = null
     cancelAnimationFrame(frame)
@@ -169,8 +182,9 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
     onPage(Math.max(0, double ? left(spread) : spread))
     draw()
   }
-  const tick = (now) => {
-    const { e, statePtr } = wasm
+  const tick = (now: number) => {
+    if (!turn) return
+    const { e, statePtr } = wasm!
     const s = new Float32Array(e.memory.buffer, statePtr, 2)
     s.set([turn.pos, turn.vel])
     e.spring(turn.target, Math.min(0.033, (now - then) / 1000), statePtr, 2)
@@ -180,21 +194,22 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
     draw()
     frame = requestAnimationFrame(tick)
   }
-  const release = (target) => {
+  const release = (target: number) => {
+    if (!turn) return
     turn.target = target
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish()
     then = performance.now()
     frame = requestAnimationFrame(tick)
   }
-  const begin = (dir, tilt) => {
+  const begin = (dir: number, tilt: number) => {
     if (turn) finish()
     if (!wasm || (dir > 0 ? spread >= last : spread <= 0)) return false
     turn = { k: dir > 0 ? spread : spread - 1, pos: dir > 0 ? 0 : 1, vel: 0, target: 0, tilt }
     return true
   }
-  const flip = (dir) => begin(dir, 0.12) && release(dir > 0 ? 1 : 0)
+  const flip = (dir: number) => { if (begin(dir, 0.12)) release(dir > 0 ? 1 : 0) }
 
-  let drag = null
+  let drag = null as { dir: number; tilt: number; x: number; moved: boolean; at?: number } | null
   canvas.onpointerdown = (ev) => {
     const rect = canvas.getBoundingClientRect()
     const x = ev.clientX - rect.left
@@ -207,6 +222,7 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
     if (!drag) return
     const dx = (drag.x - ev.clientX) * drag.dir
     if (!drag.moved && (dx < 6 || !begin(drag.dir, drag.tilt))) return
+    if (!turn) return
     drag.moved = true
     const moved = Math.max(0, Math.min(1, dx / (width * 1.6)))
     const pos = drag.dir > 0 ? moved : 1 - moved
@@ -219,8 +235,8 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   canvas.onpointerup = canvas.onpointercancel = (ev) => {
     if (!drag) return
     // A click turns the page; a drag or flick decides by where the sheet is heading.
-    if (performance.now() - drag.at > 100 && turn) turn.vel = 0 // held still: not a flick
-    if (drag.moved) release(turn.pos + turn.vel * 0.15 > 0.5 ? 1 : 0)
+    if (performance.now() - (drag.at ?? 0) > 100 && turn) turn.vel = 0 // held still: not a flick
+    if (drag.moved && turn) release(turn.pos + turn.vel * 0.15 > 0.5 ? 1 : 0)
     else if (ev.type === 'pointerup') flip(drag.dir)
     drag = null
   }
@@ -229,7 +245,7 @@ export function createBook(stage, { urls, width, height, sides, start, onPage })
   return {
     next: () => flip(1),
     prev: () => flip(-1),
-    goto: (i) => { if (turn) finish(); spread = spreadOf(i); draw() },
+    goto: (i: number) => { if (turn) finish(); spread = spreadOf(i); draw() },
     destroy: () => { dead = true; cancelAnimationFrame(frame); gl.getExtension('WEBGL_lose_context')?.loseContext(); canvas.remove() },
   }
 }
