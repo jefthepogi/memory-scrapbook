@@ -24,3 +24,9 @@ dialog form { display: grid; gap: .75rem; }
 header button, figcaption button { border-color: var(--accent, var(--line)); }
 input, a { accent-color: var(--accent); }
 dialog label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.welcome { overflow-y: auto; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; align-content: safe center; flex: 1; padding: 1rem; }
+.welcome h1, .welcome > p { flex-basis: 100%; text-align: center; margin: 0; }
+.welcome section { flex: 0 1 22rem; display: flex; flex-direction: column; gap: .5rem; border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; }
+.welcome code { overflow-wrap: anywhere; }
+.primary { border-color: var(--accent, var(--ink)); border-width: 2px; }
+button:disabled { opacity: .4; }
