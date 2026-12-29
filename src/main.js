@@ -20,6 +20,54 @@ async function api(path, method = 'GET', body) {
   return (res.headers.get('Content-Type') ?? '').includes('json') ? res.json() : true
 }
 
+const FONTS = { sans: "'Avenir Next', 'Nunito Sans', system-ui, sans-serif", serif: "Georgia, 'Times New Roman', serif", rounded: "ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif", mono: 'ui-monospace, monospace' }
+const COVERS = { small: '12rem', medium: '16rem', large: '20rem' }
+let settings
+
+function apply({ Theme, Accent, Font, Cover }) {
+  const root = document.documentElement
+  root.dataset.theme = Theme
+  root.style.setProperty('--accent', Accent)
+  root.style.setProperty('--cover', COVERS[Cover] ?? COVERS.medium)
+  root.style.fontFamily = FONTS[Font] ?? FONTS.sans
+}
+
+function configure() {
+  const { Appearance: a, Backup: b } = settings
+  const field = (label, el) => h('label', {}, label, el)
+  const text = (value, type = 'text') => h('input', { type, value })
+  const pick = (value, options) => Object.assign(h('select', {}, ...Object.entries(options).map(([v, t]) => h('option', { value: v, textContent: t }))), { value })
+  const inputs = {
+    Name: text(a.Name), Theme: pick(a.Theme, { system: 'Follow system', light: 'Light', dark: 'Dark' }), Accent: text(a.Accent, 'color'),
+    Font: pick(a.Font, { sans: 'Sans', serif: 'Serif', rounded: 'Rounded', mono: 'Mono' }), Cover: pick(a.Cover, { small: 'Small', medium: 'Medium', large: 'Large' }),
+  }
+  const dest = text(b.Destination)
+  dest.placeholder = 'Full path, e.g. a drive or synced folder'
+  const method = pick(b.Method, { copy: 'Copy new files (one-way)', sync: 'Sync both ways', zip: 'Dated zip snapshots' })
+  const minutes = pick(String(b.Minutes), { 0: 'Only when I ask', 15: 'Every 15 minutes', 60: 'Hourly', 1440: 'Daily' })
+  const status = h('small', { textContent: b.Last.startsWith('0001') ? 'Never backed up.' : `Last backup: ${new Date(b.Last).toLocaleString()}` })
+  const save = async () => {
+    const next = { Appearance: Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value])), Backup: { Destination: dest.value.trim(), Method: method.value, Minutes: +minutes.value } }
+    await api('/api/settings', 'PUT', JSON.stringify(next))
+  }
+  const run = async (backup) => {
+    try {
+      await save()
+      if (backup) await api('/api/backup', 'POST')
+      dialog.close()
+      load()
+    } catch (err) { status.textContent = err.message }
+  }
+  const dialog = h('dialog', { onclose: () => dialog.remove() })
+  dialog.append(h('form', { onsubmit: (e) => { e.preventDefault(); run(false) } },
+    h('strong', { textContent: 'Appearance' }), field('Library name', inputs.Name), field('Theme', inputs.Theme), field('Accent color', inputs.Accent), field('Font', inputs.Font), field('Cover size', inputs.Cover),
+    h('strong', { textContent: 'Backup and sync' }), field('Destination', dest), field('Method', method), field('Schedule', minutes),
+    h('small', { textContent: 'Deletions are never copied. Share keys and settings stay here.' }), status,
+    button('Back up now', () => run(true)), button('Cancel', () => dialog.close()), h('button', { textContent: 'Save' })))
+  document.body.append(dialog)
+  dialog.showModal()
+}
+
 async function share(object, label) {
   const relation = h('select', { ariaLabel: 'Access' }, h('option', { value: 'viewer', textContent: 'Can view' }), h('option', { value: 'editor', textContent: 'Can edit' }))
   const link = h('input', { readOnly: true, ariaLabel: 'Invite link' })
@@ -65,7 +113,7 @@ function edit(book = { title: 'New journal', color: '#2a9d8f', ratio: 'portrait'
 
 function shelf() {
   app.replaceChildren(
-    h('header', {}, h('h1', { textContent: 'Memory scrapbook' }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 ? [button('Share workspace', () => share('workspace', 'workspace'))] : [])),
+    h('header', {}, h('h1', { textContent: settings.Appearance.Name }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 ? [button('Share workspace', () => share('workspace', 'workspace')), button('Settings', configure)] : [])),
     h('div', { className: 'shelf' }, ...books.map((b) => {
       const cover = h('a', { href: `#${encodeURIComponent(b.id)}`, className: 'cover', ariaLabel: `Open ${b.title}` })
       cover.style.backgroundColor = b.color
@@ -159,6 +207,8 @@ async function load() {
   try {
     await accept()
     ;({ books, role } = await api('/api/books'))
+    settings = await api('/api/settings')
+    apply(settings.Appearance)
     route()
   } catch (err) {
     const url = h('input', { value: server || location.origin, ariaLabel: 'Server address' })

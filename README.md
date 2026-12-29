@@ -4,3 +4,4 @@ Flipbook journals whose images stay in folders on your own machine. Go server, V
 
 - [Setup](docs/setup.md)
 - [Architecture](docs/architecture.md)
+- [Releases and install](docs/release.md)
