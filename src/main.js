@@ -1,4 +1,6 @@
 import { createBook } from './flip.js'
+import * as folder from './folder.js'
+import { onboarding } from './onboarding.js'
 import './style.css'
 
 const RATIOS = { portrait: 5 / 7, landscape: 7 / 5, square: 1 }
@@ -6,6 +8,10 @@ const app = document.querySelector('#app')
 let server = localStorage.server ?? import.meta.env.VITE_API_BASE ?? (location.hostname.endsWith('.vercel.app') ? 'http://localhost:8787' : '')
 let books = [], role = 0, cleanup
 const key = () => localStorage.getItem(`key:${server}`) ?? ''
+// People who already signed in to a server stay in server mode.
+let mode = localStorage.mode ?? (Object.keys(localStorage).some((k) => k.startsWith('key:')) ? 'server' : '')
+const base = () => (mode === 'folder' ? '' : server)
+const setMode = (value) => { mode = localStorage.mode = value }
 
 const h = (tag, props = {}, ...kids) => {
   const el = Object.assign(document.createElement(tag), props)
@@ -15,6 +21,7 @@ const h = (tag, props = {}, ...kids) => {
 const button = (text, onclick, className = '') => h('button', { type: 'button', textContent: text, onclick, className })
 
 async function api(path, method = 'GET', body) {
+  if (mode === 'folder') return folder.request(path, method, body)
   const res = await fetch(server + path, { method, body, headers: { Authorization: `Bearer ${key()}` } })
   if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
   return (res.headers.get('Content-Type') ?? '').includes('json') ? res.json() : true
@@ -33,7 +40,7 @@ function apply({ Theme, Accent, Font, Cover }) {
 }
 
 function configure() {
-  const { Appearance: a, Backup: b } = settings
+  const { Appearance: a, Backup: b = { Destination: '', Method: 'copy', Minutes: 0, Last: '0001' } } = settings
   const field = (label, el) => h('label', {}, label, el)
   const text = (value, type = 'text') => h('input', { type, value })
   const pick = (value, options) => Object.assign(h('select', {}, ...Object.entries(options).map(([v, t]) => h('option', { value: v, textContent: t }))), { value })
@@ -61,9 +68,9 @@ function configure() {
   const dialog = h('dialog', { onclose: () => dialog.remove() })
   dialog.append(h('form', { onsubmit: (e) => { e.preventDefault(); run(false) } },
     h('strong', { textContent: 'Appearance' }), field('Library name', inputs.Name), field('Theme', inputs.Theme), field('Accent color', inputs.Accent), field('Font', inputs.Font), field('Cover size', inputs.Cover),
-    h('strong', { textContent: 'Backup and sync' }), field('Destination', dest), field('Method', method), field('Schedule', minutes),
-    h('small', { textContent: 'Deletions are never copied. Share keys and settings stay here.' }), status,
-    button('Back up now', () => run(true)), button('Cancel', () => dialog.close()), h('button', { textContent: 'Save' })))
+    ...(mode === 'folder' ? [] : [h('strong', { textContent: 'Backup and sync' }), field('Destination', dest), field('Method', method), field('Schedule', minutes),
+    h('small', { textContent: 'Deletions are never copied. Share keys and settings stay here.' }), status, button('Back up now', () => run(true))]),
+    button('Cancel', () => dialog.close()), h('button', { textContent: 'Save' })))
   document.body.append(dialog)
   dialog.showModal()
 }
@@ -113,11 +120,11 @@ function edit(book = { title: 'New journal', color: '#2a9d8f', ratio: 'portrait'
 
 function shelf() {
   app.replaceChildren(
-    h('header', {}, h('h1', { textContent: settings.Appearance.Name }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 ? [button('Share workspace', () => share('workspace', 'workspace')), button('Settings', configure)] : [])),
+    h('header', {}, h('h1', { textContent: settings.Appearance.Name }), ...(role >= 2 ? [button('New journal', () => edit())] : []), ...(role === 3 && mode !== 'folder' ? [button('Share workspace', () => share('workspace', 'workspace'))] : []), ...(role === 3 ? [button('Settings', configure)] : []), button('Change mode', welcome)),
     h('div', { className: 'shelf' }, ...books.map((b) => {
       const cover = h('a', { href: `#${encodeURIComponent(b.id)}`, className: 'cover', ariaLabel: `Open ${b.title}` })
       cover.style.backgroundColor = b.color
-      if (b.pages?.[0]) cover.append(h('img', { src: server + b.pages[0], alt: '' }))
+      if (b.pages?.[0]) cover.append(h('img', { src: base() + b.pages[0], alt: '' }))
       return h('figure', {}, cover, h('figcaption', {}, b.title, ...(b.role >= 2 ? [button('Edit', () => edit(b))] : [])))
     })))
 }
@@ -137,7 +144,7 @@ function reader(book, start) {
   }
   const thumbs = h('nav', { className: 'thumbs', hidden: true }, ...pages.map((src, i) => {
     const b = button('', () => { flip?.goto(i); show(i); thumbs.hidden = true })
-    b.append(h('img', { src: server + src, alt: `Page ${i + 1}`, loading: 'lazy' }))
+    b.append(h('img', { src: base() + src, alt: `Page ${i + 1}`, loading: 'lazy' }))
     return b
   }))
   const draw = () => {
@@ -149,7 +156,7 @@ function reader(book, start) {
     const sides = stage.clientWidth < 700 ? 1 : 2
     const height = Math.floor(Math.min(stage.clientHeight / 1.27, stage.clientWidth / (sides * r + 0.27)))
     const width = Math.floor(height * r)
-    flip = createBook(stage, { urls: pages.map((src) => server + src), width, height, sides, start: page, onPage: show })
+    flip = createBook(stage, { urls: pages.map((src) => base() + src), width, height, sides, start: page, onPage: show })
   }
   const files = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
     try {
@@ -158,7 +165,7 @@ function reader(book, start) {
     load()
   } })
   app.replaceChildren(
-    h('header', {}, h('a', { href: '#', textContent: 'All journals' }), h('h1', { textContent: book.title }), ...(book.role >= 2 ? [button('Add photos', () => files.click()), files] : []), ...(role === 3 ? [button('Share', () => share(`journal:${book.id}`, book.title))] : [])),
+    h('header', {}, h('a', { href: '#', textContent: 'All journals' }), h('h1', { textContent: book.title }), ...(book.role >= 2 ? [button('Add photos', () => files.click()), files] : []), ...(role === 3 && mode !== 'folder' ? [button('Share', () => share(`journal:${book.id}`, book.title))] : [])),
     stage, thumbs,
     h('footer', {}, button('Previous', () => flip?.prev()), slider, count, button('Next', () => flip?.next()),
       button('All pages', () => { thumbs.hidden = !thumbs.hidden }),
@@ -203,17 +210,41 @@ async function accept() {
   } catch (err) { alert(err.message) }
 }
 
+async function welcome() {
+  cleanup?.()
+  cleanup = null
+  books = []
+  history.replaceState(null, '', location.pathname)
+  onboarding({
+    h, button, app, folder, server,
+    previous: folder.supported ? await folder.saved().catch(() => null) : null,
+    useFolder: () => { setMode('folder'); return load() },
+    useServer: (url) => { setMode('server'); server = localStorage.server = url; return load() },
+  })
+}
+
 async function load() {
   try {
+    // Owner and invite links always mean server mode.
+    if (/^#(key|join)=/.test(location.hash)) setMode('server')
+    if (!mode) return welcome()
+    if (mode === 'folder') {
+      const handle = await folder.saved()
+      if (!handle || !(await folder.reopen(handle))) return welcome()
+    }
     await accept()
     ;({ books, role } = await api('/api/books'))
     settings = await api('/api/settings')
     apply(settings.Appearance)
     route()
   } catch (err) {
+    if (mode === 'folder') {
+      alert(`Can’t read the folder: ${err.message}`)
+      return welcome()
+    }
     const url = h('input', { value: server || location.origin, ariaLabel: 'Server address' })
     app.replaceChildren(h('p', { textContent: err.status === 401 ? 'Open the owner link printed by the server, or an invite link.' : 'Can’t reach your library. Start the scrapbook server, then connect.' }), url,
-      button('Connect', () => { server = localStorage.server = url.value.replace(/\/+$/, ''); load() }))
+      button('Connect', () => { server = localStorage.server = url.value.replace(/\/+$/, ''); load() }), button('Change mode', welcome))
   }
 }
 addEventListener('hashchange', () => /^#(key|join)=/.test(location.hash) ? load() : route())
