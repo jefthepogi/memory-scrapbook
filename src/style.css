@@ -12,8 +12,6 @@ figure { margin: 0; scroll-snap-align: center; flex: none; width: min(16rem, 65v
 .cover img { width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
 figcaption { margin-top: 1.25rem; display: grid; gap: .5rem; justify-items: center; }
 .stage { flex: 1; min-height: 0; margin: 0 1rem; display: grid; place-items: center; overflow: hidden; }
-.page { background: white; overflow: hidden; }
-.page img { width: 100%; height: 100%; object-fit: cover; }
 .thumbs { display: flex; gap: .5rem; overflow-x: auto; padding: .5rem 1rem; flex: none; }
 .thumbs[hidden] { display: none; }
 .thumbs button { border-radius: 4px; padding: 2px; flex: none; }

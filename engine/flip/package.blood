@@ -1,0 +1,6 @@
+Package {
+    name: "flip"
+    version: "0.1.0"
+    entry: "flip.main"
+    ffi: Ffi { symbols: ["mesh", "spring"] }
+}
