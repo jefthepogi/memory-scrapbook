@@ -1,3 +1,6 @@
-## SETUP
+# Memory scrapbook
 
-Start both your frontend (npm run dev) and your ImageKit backend (node server.js) in separate terminals.
+Flipbook journals whose images stay in folders on your own machine. Go server, Vite front end.
+
+- [Setup](docs/setup.md)
+- [Architecture](docs/architecture.md)
