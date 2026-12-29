@@ -1,0 +1,45 @@
+# Setup
+
+Needs Go 1.22+ and Node 20.19+ or 22.12+. Commands are the same on Linux, macOS and Windows.
+
+## Run locally
+    npm install
+    npm run build
+    go run ./cmd/scrapbook
+Open http://localhost:8787. Saving or uploading asks for the token the server prints.
+Set `SCRAPBOOK_TOKEN` to keep it fixed.
+
+For development, keep the server running and start `npm run dev` in a second terminal.
+
+## Your library
+    library/
+      japan-2026/
+        book.json    {"title": "Japan", "color": "#2a9d8f", "ratio": "portrait"}
+        001.jpg
+        002.jpg
+Pages sort by file name, so pad numbers. `book.json` is optional. Use `-library /path/to/folder` to keep it elsewhere.
+To delete a journal or page, delete its folder or file. Back up by copying the folder.
+
+## Move data from the old app
+Export from the old app **before** replacing it, then run `go run ./cmd/scrapbook -import backup.json` once.
+
+## Standalone binary
+    go build -o bin/ ./cmd/scrapbook
+To cross-compile, set `GOOS` (`linux`, `darwin`, `windows`) and `GOARCH` first. Ship `dist/` with the binary.
+
+## Vercel
+1. Import the repository in Vercel. The Vite preset is set in `vercel.json`.
+2. Run `go run ./cmd/scrapbook -origin https://YOUR-APP.vercel.app` on your machine.
+3. Open the site and allow local network access if the browser asks.
+
+This shows *your* library only on the machine running the server. Safari may block an HTTPS page from calling `http://localhost`; use the local address there.
+For a custom domain, set `VITE_API_BASE=http://localhost:8787` in Vercel.
+
+### Other devices
+Put the server behind an HTTPS tunnel (Cloudflare Tunnel, Tailscale), run with `-host TUNNEL_DOMAIN`, and enter the tunnel URL on the Connect screen (or set `VITE_API_BASE`).
+**Anyone who can reach that URL can view every photo**, so restrict access at the tunnel.
+
+## Commit author
+    git am memory-scrapbook.patch
+    sh scripts/set-author.sh "Your Name" "you@example.com"
+On Windows run the script in Git Bash. It rewrites only commits after `origin/master`; do it before pushing.
