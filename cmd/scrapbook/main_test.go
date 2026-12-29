@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -8,7 +9,7 @@ import (
 
 func TestGuards(t *testing.T) {
 	dir := t.TempDir()
-	s := server(dir, t.TempDir(), openAccess(dir, "secret"), nil, []string{"localhost"})
+	s := server(dir, http.Dir(t.TempDir()), openAccess(dir, "secret"), nil, []string{"localhost"})
 	for _, c := range []struct {
 		method, url, token string
 		want               int

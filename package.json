@@ -1,3 +1,3 @@
 { "name": "memory-scrapbook", "private": true, "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "build:engine": "cd engine/flip && blood build flip --target wasm32-unknown-unknown --emit cdylib -o ../../public/flip.wasm" },
+  "scripts": { "dev": "vite", "build": "vite build", "build:app": "vite build --outDir cmd/scrapbook/dist --emptyOutDir && go build -tags embed -o bin/ ./cmd/scrapbook", "build:engine": "cd engine/flip && blood build flip --target wasm32-unknown-unknown --emit cdylib -o ../../public/flip.wasm" },
   "devDependencies": { "vite": "^8.0.0" } }

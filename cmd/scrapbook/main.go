@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -135,7 +137,7 @@ func bearer(r *http.Request) string {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 
-func server(lib, web string, acl *access, origins, hosts []string) http.Handler {
+func server(lib string, web http.FileSystem, acl *access, origins, hosts []string) http.Handler {
 	mux := http.NewServeMux()
 	who := func(r *http.Request) string { return acl.user(bearer(r)) }
 	fail := func(w http.ResponseWriter, err error, code int) { http.Error(w, err.Error(), code) }
@@ -253,7 +255,37 @@ func server(lib, web string, acl *access, origins, hosts []string) http.Handler 
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		assets.ServeHTTP(w, r)
 	})
-	mux.Handle("GET /", http.FileServer(http.Dir(web)))
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		s := loadSettings(lib)
+		if acl.role(who(r), "") < ranks["owner"] {
+			s.Backup = Backup{}
+		}
+		reply(w, s)
+	})
+	mux.HandleFunc("PUT /api/settings", owner(func(w http.ResponseWriter, r *http.Request) {
+		s := loadSettings(lib)
+		last := s.Backup.Last
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&s) != nil {
+			http.Error(w, "bad settings", 400)
+			return
+		}
+		s.Backup.Last = last
+		if s.Backup.Destination != "" {
+			if err := checkDestination(lib, s.Backup.Destination); err != nil {
+				fail(w, err, 400)
+				return
+			}
+		}
+		if err := storeSettings(lib, s); err != nil {
+			fail(w, err, 500)
+		}
+	}))
+	mux.HandleFunc("POST /api/backup", owner(func(w http.ResponseWriter, r *http.Request) {
+		if err := runBackup(lib); err != nil {
+			fail(w, err, 400)
+		}
+	}))
+	mux.Handle("GET /", http.FileServer(web))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
@@ -284,9 +316,32 @@ func server(lib, web string, acl *access, origins, hosts []string) http.Handler 
 	})
 }
 
+// defaultLibrary keeps using ./library if present, else a folder in the home directory.
+func defaultLibrary() string {
+	home, err := os.UserHomeDir()
+	if _, local := os.Stat("library"); local == nil || err != nil {
+		return "library"
+	}
+	return filepath.Join(home, "MemoryScrapbook")
+}
+
+func openBrowser(link string) {
+	name, args := "xdg-open", []string{link}
+	switch runtime.GOOS {
+	case "darwin":
+		name = "open"
+	case "windows":
+		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", link}
+	}
+	if err := exec.Command(name, args...).Start(); err != nil {
+		log.Print("open the owner link yourself: ", err)
+	}
+}
+
 func main() {
-	lib := flag.String("library", "library", "folder that holds your books")
-	web := flag.String("web", "dist", "built front end")
+	lib := flag.String("library", defaultLibrary(), "folder that holds your books")
+	open := flag.Bool("open", embedded != nil, "open the browser on start")
+	web := flag.String("web", "", "built front end folder (release builds include it)")
 	addr := flag.String("addr", "127.0.0.1:8787", "listen address")
 	origin := flag.String("origin", "", "extra allowed web origin, e.g. https://you.vercel.app")
 	host := flag.String("host", "", "extra allowed host name, e.g. a tunnel domain")
@@ -304,7 +359,21 @@ func main() {
 	acl := openAccess(*lib, os.Getenv("SCRAPBOOK_TOKEN"))
 	log.Printf("owner link: http://%s/#key=%s", *addr, acl.OwnerKey)
 	log.Printf("with npm run dev: http://localhost:5173/#key=%s", acl.OwnerKey)
-	log.Fatal(http.ListenAndServe(*addr, server(*lib, *web, acl,
+	var ui http.FileSystem = http.Dir("dist")
+	if *web != "" {
+		ui = http.Dir(*web)
+	} else if embedded != nil {
+		ui = embedded
+	}
+	listener, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *open {
+		openBrowser(fmt.Sprintf("http://%s/#key=%s", *addr, acl.OwnerKey))
+	}
+	go schedule(*lib)
+	log.Fatal(http.Serve(listener, server(*lib, ui, acl,
 		[]string{"http://localhost:5173", strings.TrimRight(*origin, "/")},
 		[]string{"localhost", "127.0.0.1", "::1", *host})))
 }

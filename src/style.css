@@ -1,5 +1,5 @@
 :root { color-scheme: light dark; --paper: #fbfbfa; --ink: #26282b; --line: #dcdcd8; font: 16px/1.5 'Avenir Next', 'Nunito Sans', system-ui, sans-serif; }
-@media (prefers-color-scheme: dark) { :root { --paper: #191a1c; --ink: #ecece8; --line: #3a3c40; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --paper: #191a1c; --ink: #ecece8; --line: #3a3c40; } }
 body { margin: 0; background: var(--paper); color: var(--ink); }
 #app { display: flex; flex-direction: column; height: 100dvh; background: var(--paper); }
 header, footer { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: center; padding: 1rem; }
@@ -7,7 +7,7 @@ h1 { font-size: 1.25rem; font-weight: 300; margin: 0 auto; }
 button, input, select { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 2rem; padding: .3rem .9rem; }
 a { color: inherit; }
 .shelf { flex: 1; display: flex; align-items: center; gap: 3rem; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 max(2rem, calc(50% - 8rem)); }
-figure { margin: 0; scroll-snap-align: center; flex: none; width: min(16rem, 65vw); text-align: center; }
+figure { margin: 0; scroll-snap-align: center; flex: none; width: min(var(--cover, 16rem), 65vw); text-align: center; }
 .cover { display: block; aspect-ratio: 3 / 4; border-radius: 3px 10px 10px 3px; overflow: hidden; box-shadow: inset 8px 0 #0002, 0 18px 30px -12px #0006; }
 .cover img { width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
 figcaption { margin-top: 1.25rem; display: grid; gap: .5rem; justify-items: center; }
@@ -19,3 +19,8 @@ figcaption { margin-top: 1.25rem; display: grid; gap: .5rem; justify-items: cent
 dialog { background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
 dialog form { display: grid; gap: .75rem; }
 #app > p, #app > input, #app > button { margin: .5rem auto; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --paper: #191a1c; --ink: #ecece8; --line: #3a3c40; }
+header button, figcaption button { border-color: var(--accent, var(--line)); }
+input, a { accent-color: var(--accent); }
+dialog label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }

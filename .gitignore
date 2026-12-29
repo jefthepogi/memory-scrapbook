@@ -4,3 +4,4 @@ library
 bin
 .env*
 .vercel
+cmd/scrapbook/dist
