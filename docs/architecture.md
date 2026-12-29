@@ -7,7 +7,7 @@
 - The folder tree is the database. There is nothing to migrate or sync.
 - Vercel hosts static files only. It cannot read your disk and never stores photos.
 - Paths use `path/filepath`, so the server is OS independent.
-- Page turning uses the `page-flip` package. Links look like `#book/page`.
+- Page turning uses our own engine, below. Links look like `#book/page`.
 
 ## API
 | Route | Purpose |
@@ -26,6 +26,5 @@ Only the owner invites and removes. Routes: `POST /api/invites`, `POST /api/join
 API calls send `Authorization: Bearer <key>`. Image URLs are signed and last up to 2 hours, so a removed member can still open already-issued links until then.
 The Host check blocks DNS rebinding. Symlinks inside the library are followed. Use HTTPS when sharing.
 
-## Why no Blood
-[Blood](https://github.com/anomalyco/blood) is a pre-alpha language with breaking changes expected. Go already covers the server, so the app has no `.blood` code.
-To try it, follow that repository's README and agent skill (`skills/blood/SKILL.md`). Native builds need Clang 16+.
+## Flip engine
+`engine/flip` (Blood, compiled to WASM) computes the curled sheet and the spring. `src/flip.js` draws it with WebGL2 and handles dragging. Blood is pre-alpha, so the built `.wasm` is committed.

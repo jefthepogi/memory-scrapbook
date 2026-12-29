@@ -303,6 +303,7 @@ func main() {
 	}
 	acl := openAccess(*lib, os.Getenv("SCRAPBOOK_TOKEN"))
 	log.Printf("owner link: http://%s/#key=%s", *addr, acl.OwnerKey)
+	log.Printf("with npm run dev: http://localhost:5173/#key=%s", acl.OwnerKey)
 	log.Fatal(http.ListenAndServe(*addr, server(*lib, *web, acl,
 		[]string{"http://localhost:5173", strings.TrimRight(*origin, "/")},
 		[]string{"localhost", "127.0.0.1", "::1", *host})))

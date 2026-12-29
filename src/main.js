@@ -1,5 +1,4 @@
-import { PageFlip } from 'page-flip'
-import { smooth, center } from './flip.js'
+import { createBook } from './flip.js'
 import './style.css'
 
 const RATIOS = { portrait: 5 / 7, landscape: 7 / 5, square: 1 }
@@ -80,7 +79,7 @@ function reader(book, start) {
   const clamp = (i) => Math.max(0, Math.min(i, pages.length - 1))
   let page = clamp(start), flip, timer
   const stage = h('div', { className: 'stage' })
-  const slider = h('input', { type: 'range', min: 0, max: Math.max(pages.length - 1, 0), ariaLabel: 'Page', oninput: () => { flip?.turnToPage(+slider.value); show(+slider.value); flip?.center() } })
+  const slider = h('input', { type: 'range', min: 0, max: Math.max(pages.length - 1, 0), ariaLabel: 'Page', oninput: () => { flip?.goto(+slider.value); show(+slider.value) } })
   const count = h('output')
   const show = (i) => {
     page = i
@@ -89,7 +88,7 @@ function reader(book, start) {
     history.replaceState(null, '', `#${encodeURIComponent(book.id)}/${i + 1}`)
   }
   const thumbs = h('nav', { className: 'thumbs', hidden: true }, ...pages.map((src, i) => {
-    const b = button('', () => { flip.turnToPage(i); show(i); flip.center(); thumbs.hidden = true })
+    const b = button('', () => { flip?.goto(i); show(i); thumbs.hidden = true })
     b.append(h('img', { src: server + src, alt: `Page ${i + 1}`, loading: 'lazy' }))
     return b
   }))
@@ -100,16 +99,9 @@ function reader(book, start) {
     if (!pages.length) return stage.append(h('p', { textContent: 'No pages yet. Add photos, or copy images into this journal’s folder and reload.' }))
     const r = RATIOS[book.ratio] ?? RATIOS.portrait
     const sides = stage.clientWidth < 700 ? 1 : 2
-    const height = Math.floor(Math.min(stage.clientHeight, stage.clientWidth / sides / r))
+    const height = Math.floor(Math.min(stage.clientHeight / 1.27, stage.clientWidth / (sides * r + 0.27)))
     const width = Math.floor(height * r)
-    const el = h('div')
-    el.style.width = `${width * sides}px`
-    stage.append(el)
-    flip = new PageFlip(el, { width, height, showCover: true, usePortrait: sides === 1, maxShadowOpacity: 0.5, flippingTime: 900, startPage: page })
-    flip.loadFromHTML(pages.map((src) => h('div', { className: 'page' }, h('img', { src: server + src, alt: '' }))))
-    smooth(flip)
-    center(flip, el, sides === 2 ? width : 0)
-    flip.on('flip', (e) => show(e.data))
+    flip = createBook(stage, { urls: pages.map((src) => server + src), width, height, sides, start: page, onPage: show })
   }
   const files = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
     try {
@@ -120,13 +112,13 @@ function reader(book, start) {
   app.replaceChildren(
     h('header', {}, h('a', { href: '#', textContent: 'All journals' }), h('h1', { textContent: book.title }), ...(book.role >= 2 ? [button('Add photos', () => files.click()), files] : []), ...(role === 3 ? [button('Share', () => share(`journal:${book.id}`, book.title))] : [])),
     stage, thumbs,
-    h('footer', {}, button('Previous', () => flip?.flipPrev()), slider, count, button('Next', () => flip?.flipNext()),
+    h('footer', {}, button('Previous', () => flip?.prev()), slider, count, button('Next', () => flip?.next()),
       button('All pages', () => { thumbs.hidden = !thumbs.hidden }),
       button('Full screen', () => document.fullscreenElement ? document.exitFullscreen() : app.requestFullscreen?.())))
   const keys = (e) => {
     if (e.target.matches('input')) return
-    if (e.key === 'ArrowLeft') flip?.flipPrev()
-    if (e.key === 'ArrowRight') flip?.flipNext()
+    if (e.key === 'ArrowLeft') flip?.prev()
+    if (e.key === 'ArrowRight') flip?.next()
   }
   const resize = () => { clearTimeout(timer); timer = setTimeout(draw, 150) }
   addEventListener('keydown', keys)
@@ -150,6 +142,7 @@ async function accept() {
   const q = new URLSearchParams(location.hash.slice(1))
   if (!q.has('key') && !q.has('join')) return
   history.replaceState(null, '', location.pathname)
+  if (q.has('key') && import.meta.env.DEV) server = localStorage.server = '' // use the Vite proxy
   if (q.has('key')) return localStorage.setItem(`key:${server}`, q.get('key'))
   const target = q.get('server') === location.origin ? '' : q.get('server')
   if (target && target !== server && !confirm(`Connect to the library at ${target}?`)) return

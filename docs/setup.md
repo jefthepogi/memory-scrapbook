@@ -9,7 +9,10 @@ Needs Go 1.22+ and Node 20.19+ or 22.12+. Commands are the same on Linux, macOS 
 Open the **owner link** the server prints. That browser remembers you. Keep the link private.
 The key is stored in `library/.access.json`; `SCRAPBOOK_TOKEN` overrides it.
 
-For development, keep the server running and start `npm run dev` in a second terminal.
+For development, keep the server running, start `npm run dev` in a second terminal, and open the `localhost:5173` link the server prints.
+
+## Flip engine (only if you edit it)
+`public/flip.wasm` is committed, so normal builds need no Blood. To rebuild, install [Blood](https://github.com/anomalyco/blood) 0.0.26 with Clang and LLD 16+, then run `npm run build:engine`. On Windows use WSL.
 
 ## Your library
     library/

@@ -1,0 +1,41 @@
+namespace flip
+
+/// Curled sheet as (x, z, cos) per vertex, row by row, in page widths.
+/// The spine is at x = 0; progress 0 lies flat on the right, 1 flat on the left.
+@export("mesh")
+pub fn mesh(progress: f32, tilt: f32, cols: u32, rows: u32, mut out: [f32]) -> i32 {
+    let pi: f32 = 3.14159265
+    let wave = std.f32.sin(pi * progress)
+    let step: f32 = 1.0 / cols.to_f32()
+    let i: u64 = 0
+    for r in 0..=rows {
+        let y: f32 = r.to_f32() / rows.to_f32()
+        // Tilt makes one corner lead the other.
+        let q = std.f32.max(0.0, std.f32.min(1.0, progress + tilt * (y - 0.5) * wave))
+        let x: f32 = 0.0
+        let z: f32 = 0.0
+        for c in 0..=cols {
+            // The free edge lags behind the spine, which bends the paper.
+            let angle = pi * q - 0.9 * std.f32.sin(pi * q) * c.to_f32() * step
+            let (s, k) = std.f32.sin_cos(angle)
+            out[i] = x
+            out[i + 1] = z
+            out[i + 2] = k
+            i += 3
+            x += k * step
+            z += s * step
+        }
+    }
+    0
+}
+
+/// Critically damped spring. state is [position, velocity].
+@export("spring")
+pub fn spring(target: f32, dt: f32, mut state: [f32]) -> i32 {
+    let h: f32 = dt / 4.0
+    for n in 0..4 {
+        state[1] = state[1] + (70.0 * (target - state[0]) - 16.7 * state[1]) * h
+        state[0] = state[0] + state[1] * h
+    }
+    0
+}
