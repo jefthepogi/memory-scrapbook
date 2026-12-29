@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,5 +46,16 @@ func TestInviteScope(t *testing.T) {
 	}
 	if a.remove(u); a.user(key) != "" {
 		t.Fatal("removed member still has access")
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	lib := t.TempDir()
+	os.Mkdir(filepath.Join(lib, "a"), 0o755)
+	if err := discard(lib, filepath.Join(lib, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if books, _ := list(lib); len(books) != 0 {
+		t.Fatal("deleted journal is still listed")
 	}
 }

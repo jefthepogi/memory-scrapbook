@@ -28,6 +28,8 @@ type Book struct {
 	Color string   `json:"color"`
 	Ratio string   `json:"ratio"`
 	Pages []string `json:"pages,omitempty"`
+	Files []string `json:"files,omitempty"`
+	Order []string `json:"order,omitempty"`
 	Role  int      `json:"role,omitempty"`
 }
 
@@ -56,13 +58,23 @@ func list(lib string) ([]Book, error) {
 				log.Printf("%s/book.json: %v", d.Name(), err)
 			}
 		}
-		b.ID, b.Pages = d.Name(), nil
+		b.ID, b.Pages, b.Files = d.Name(), nil, nil
 		files, _ := os.ReadDir(filepath.Join(lib, d.Name()))
-		for _, f := range files { // ReadDir sorts by name, which is the page order.
+		for _, f := range files { // ReadDir sorts by name, the default page order.
 			ext := strings.ToLower(filepath.Ext(f.Name()))
 			if f.Type().IsRegular() && !strings.HasPrefix(f.Name(), ".") && slices.Contains([]string{".jpg", ".jpeg", ".png", ".gif", ".webp"}, ext) {
-				b.Pages = append(b.Pages, "/assets/"+url.PathEscape(b.ID)+"/"+url.PathEscape(f.Name()))
+				b.Files = append(b.Files, f.Name())
 			}
+		}
+		rank := func(name string) int {
+			if i := slices.Index(b.Order, name); i >= 0 {
+				return i
+			}
+			return len(b.Order)
+		}
+		slices.SortStableFunc(b.Files, func(x, y string) int { return rank(x) - rank(y) })
+		for _, name := range b.Files {
+			b.Pages = append(b.Pages, "/assets/"+url.PathEscape(b.ID)+"/"+url.PathEscape(name))
 		}
 		books = append(books, b)
 	}
@@ -70,12 +82,31 @@ func list(lib string) ([]Book, error) {
 }
 
 func saveMeta(dir string, b Book) error {
-	b.ID, b.Pages, b.Role = "", nil, 0
+	b.ID, b.Pages, b.Files, b.Role = "", nil, nil, 0
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "book.json"), data, 0o644)
+}
+
+func readMeta(dir string) (b Book) {
+	b = Book{Title: filepath.Base(dir), Color: "#2a9d8f", Ratio: "portrait"}
+	if data, err := os.ReadFile(filepath.Join(dir, "book.json")); err == nil {
+		if err := json.Unmarshal(data, &b); err != nil {
+			log.Print(err)
+		}
+	}
+	return
+}
+
+// discard moves a journal or page into .trash, so a mistake can be undone by hand.
+func discard(lib, path string) error {
+	bin := filepath.Join(lib, ".trash")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(path, filepath.Join(bin, fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(path))))
 }
 
 func savePage(dir string, n int, data []byte) error {
@@ -214,6 +245,7 @@ func server(lib string, web http.FileSystem, acl *access, origins, hosts []strin
 			return
 		}
 		dir := filepath.Join(lib, id)
+		b.Order = readMeta(dir).Order
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			fail(w, err, 500)
 		} else if err := saveMeta(dir, b); err != nil {
@@ -241,6 +273,38 @@ func server(lib string, web http.FileSystem, acl *access, origins, hosts []strin
 			fail(w, err, 400)
 		}
 	})
+	// change guards the routes that modify one journal.
+	change := func(need string, action func(w http.ResponseWriter, r *http.Request, dir string) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			id := r.PathValue("id")
+			if !valid(id) || acl.role(who(r), id) < ranks[need] {
+				http.Error(w, "you are not allowed to do that", 403)
+				return
+			}
+			if err := action(w, r, filepath.Join(lib, id)); err != nil {
+				fail(w, err, 400)
+			}
+		}
+	}
+	mux.HandleFunc("PUT /api/books/{id}/order", change("editor", func(w http.ResponseWriter, r *http.Request, dir string) error {
+		var in struct{ Order []string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			return err
+		}
+		b := readMeta(dir)
+		b.Order = in.Order
+		return saveMeta(dir, b)
+	}))
+	mux.HandleFunc("DELETE /api/books/{id}", change("owner", func(w http.ResponseWriter, r *http.Request, dir string) error {
+		return discard(lib, dir)
+	}))
+	mux.HandleFunc("DELETE /api/books/{id}/pages/{name}", change("editor", func(w http.ResponseWriter, r *http.Request, dir string) error {
+		name := r.PathValue("name")
+		if !valid(name) || !slices.Contains([]string{".jpg", ".jpeg", ".png", ".gif", ".webp"}, strings.ToLower(filepath.Ext(name))) {
+			return fmt.Errorf("not a page")
+		}
+		return discard(lib, filepath.Join(dir, name))
+	}))
 	assets := http.StripPrefix("/assets/", http.FileServer(http.Dir(lib)))
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") || strings.Contains(r.URL.Path, "/.") {

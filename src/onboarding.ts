@@ -1,8 +1,21 @@
+import { button, h } from './dom'
 // First run: folder mode is the default path, a trial needs no folder, the program is optional.
-export function onboarding({ h, button, app, folder, previous, server, useFolder, useTrial, useServer }) {
+type Folder = typeof import('./folder')
+interface Welcome {
+  app: HTMLElement
+  folder: Folder
+  previous?: FileSystemDirectoryHandle | null
+  server: string
+  useFolder: () => Promise<unknown>
+  useTrial: () => Promise<unknown>
+  useServer: (url: string) => Promise<unknown>
+}
+
+export function onboarding({ app, folder, previous, server, useFolder, useTrial, useServer }: Welcome) {
   const note = h('p', { role: 'status' })
-  const attempt = async (action) => {
-    try { await action() } catch (err) { if (err.name !== 'AbortError') note.textContent = err.message }
+  const attempt = async (action: () => Promise<unknown>) => {
+    try { await action() } catch (err) { const { name, message } = err as Error
+      if (name !== 'AbortError') note.textContent = message }
   }
   const actions = []
   if (folder.supported) {
@@ -34,13 +47,13 @@ export function onboarding({ h, button, app, folder, previous, server, useFolder
 }
 
 // Shown once for an empty folder or a new trial.
-export function setup({ h, app, folder, done }) {
+export function setup({ app, folder, done }: { app: HTMLElement; folder: Folder; done: () => Promise<unknown> }) {
   const name = h('input', { value: 'My scrapbook', required: true })
   const theme = h('select', {}, ...[['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([value, textContent]) => h('option', { value, textContent })))
   const sample = h('input', { type: 'checkbox', checked: true })
   const submit = h('button', { textContent: 'Create my scrapbook', className: 'primary' })
   const note = h('p', { role: 'status' })
-  app.replaceChildren(h('form', { className: 'welcome', onsubmit: async (e) => {
+  app.replaceChildren(h('form', { className: 'welcome', onsubmit: async (e: Event) => {
     e.preventDefault()
     submit.disabled = true
     try {
@@ -48,7 +61,7 @@ export function setup({ h, app, folder, done }) {
       if (sample.checked) await addSample(folder)
       await done()
     } catch (err) {
-      note.textContent = err.message
+      note.textContent = (err as Error).message
       submit.disabled = false
     }
   } },
@@ -59,12 +72,12 @@ export function setup({ h, app, folder, done }) {
 }
 
 // The sample pages are drawn here, so no image files ship with the app.
-async function addSample(folder) {
+async function addSample(folder: Folder) {
   const pages = [['#2a9d8f', 'Welcome', 'Drag a corner to turn the page'], ['#e9c46a', 'Add photos', 'Use “Add photos” above'], ['#f4a261', 'New journals', 'Make one from “All journals”'], ['#e76f51', 'Yours to keep', 'Each journal is a plain folder']]
   await folder.request('/api/books/welcome', 'PUT', JSON.stringify({ title: 'Welcome', color: '#2a9d8f', ratio: 'portrait' }), true)
   for (const [color, title, line] of pages) {
     const canvas = Object.assign(document.createElement('canvas'), { width: 750, height: 1050 })
-    const g = canvas.getContext('2d')
+    const g = canvas.getContext('2d')!
     g.fillStyle = color
     g.fillRect(0, 0, 750, 1050)
     g.fillStyle = '#1d1d1f'
@@ -73,6 +86,6 @@ async function addSample(folder) {
     g.fillText(title, 375, 480)
     g.font = '32px system-ui, sans-serif'
     g.fillText(line, 375, 560)
-    await folder.request('/api/books/welcome/pages', 'POST', await new Promise((r) => canvas.toBlob(r, 'image/png')))
+    await folder.request('/api/books/welcome/pages', 'POST', await new Promise<Blob>((r) => canvas.toBlob((blob) => r(blob!), 'image/png')))
   }
 }

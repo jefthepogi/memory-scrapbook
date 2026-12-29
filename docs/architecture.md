@@ -28,3 +28,11 @@ The Host check blocks DNS rebinding. Symlinks inside the library are followed. U
 
 ## Flip engine
 `engine/flip` (Blood, compiled to WASM) computes the curled sheet and the spring. `src/flip.js` draws it with WebGL2 and handles dragging. Blood is pre-alpha, so the built `.wasm` is committed.
+
+## Editing pages
+- Page order is stored as `order` in `book.json`. Files not listed follow, sorted by name.
+- Deleting moves files to `library/.trash` (copied first in folder mode). Empty it by hand.
+- `PUT /api/books/{id}/order` and `DELETE /api/books/{id}/pages/{name}` need editor. `DELETE /api/books/{id}` needs owner.
+- Sync never copies deletions, so two-way sync can bring a deleted page back.
+
+The front end is TypeScript (`npm run typecheck`). Icons are [Lucide](https://lucide.dev) (ISC license).
